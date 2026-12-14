@@ -1197,7 +1197,7 @@ function updateUI(stats: Stats): void {
   const memTotalMiB = gpu.mem_total ?? 0;
   const memPct = gpu.mem_used !== null && memTotalMiB > 0 ? (memUsedMiB / memTotalMiB) * 100 : null;
   statGtt.querySelector('.stat-value')!.textContent = formatPercent(memPct);
-  const gttUsed = gpu.mem_used === null ? '—' : (memUsedMiB / 1024).toFixed(1);
+  const gttUsed = gpu.mem_used === null ? '—' : (memUsedMiB / 1024).toFixed(3);
   const gttTotal = gpu.mem_total === null ? '—' : (memTotalMiB / 1024).toFixed(1);
   gttDetail.textContent = `GTT ${gttUsed} / ${gttTotal} GiB`;
 

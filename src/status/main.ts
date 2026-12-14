@@ -95,7 +95,7 @@ const poll = async (): Promise<void> => {
       return;
     }
     const { gpu, sys, npu } = stats.sample;
-    const memUsed = gpu.mem_used === null ? '—' : (gpu.mem_used / 1024).toFixed(1);
+    const memUsed = gpu.mem_used === null ? '—' : (gpu.mem_used / 1024).toFixed(3);
     const memTotal = gpu.mem_total === null ? '—' : (gpu.mem_total / 1024).toFixed(1);
     const ramUsed = (sys.ram_used / 1073741824).toFixed(1);
     const ramTotal = (sys.ram_total / 1073741824).toFixed(1);
