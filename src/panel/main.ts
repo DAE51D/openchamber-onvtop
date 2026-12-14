@@ -920,13 +920,16 @@ type LlmCardView = {
 };
 
 const llmCardViews = new Map<string, LlmCardView>();
-const ENGINE_COLORS: Record<LlmCard['engine'], string> = {
+const ENGINE_FALLBACK_COLOR = '#9aa0a6';
+const ENGINE_COLORS: Record<string, string> = {
   llama: COLORS.util,
   ollama: COLORS.mem,
   vllm: COLORS.temp,
   sglang: COLORS.power,
   tgi: COLORS.cpu,
   flm: COLORS.npu,
+  lemonade: '#d8e34b',
+  other: ENGINE_FALLBACK_COLOR,
 };
 
 const processPercent = (value: number | null | undefined): string =>
@@ -1057,7 +1060,7 @@ function cardMeta(card: LlmCard): string {
 }
 
 function updateLlmCard(view: LlmCardView, card: LlmCard, stats: Stats): void {
-  view.element.style.setProperty('--engine-color', ENGINE_COLORS[card.engine]);
+  view.element.style.setProperty('--engine-color', ENGINE_COLORS[card.engine] ?? ENGINE_FALLBACK_COLOR);
   // Kill/restart only for real processes, only when the source accepts control.
   const proc = card.process;
   view.pid = proc?.pid ?? 0;

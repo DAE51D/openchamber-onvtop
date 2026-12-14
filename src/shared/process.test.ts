@@ -1,11 +1,21 @@
 import { describe, expect, test } from 'bun:test';
-import { canKill, canRestart, isProcessAction, parseBusctlReply, parsePid } from './process.ts';
+import {
+  canKill,
+  canRestart,
+  isProcessAction,
+  llmProcesses,
+  parseBusctlReply,
+  parsePid,
+} from './process.ts';
 import type { Sample } from './types.ts';
 
 const sample = (extra: Partial<Sample>): Sample => ({
   gpu: { util: null, mem_used: null, mem_total: null, temp: null, power_w: null, power_cap_w: null },
   sys: { ram_used: 0, ram_total: 0, swap_used: 0, swap_total: 0, load1: 0, load5: 0, load15: 0, cpu: null },
-  llm: { llama: [], ollama: [], vllm: [], sglang: [], tgi: [], flm: [], ollama_models: [] },
+  llm: {
+    llama: [], ollama: [], vllm: [], sglang: [], tgi: [], flm: [],
+    lemonade: [], other: [], ollama_models: [],
+  },
   ...extra,
 });
 
@@ -46,5 +56,15 @@ describe('process control helpers', () => {
     expect(canRestart(sample({}), { pid: 10, unit: 'user:x.service' })).toBe(true);
     expect(canRestart(sample({}), { pid: 10, unit: 'system:x.service' })).toBe(false);
     expect(canRestart(sample({ can_kill_all: true }), { pid: 10, unit: 'system:x.service' })).toBe(true);
+  });
+
+  test('llmProcesses covers every engine key, including unknown ones', () => {
+    const llm = {
+      llama: [{ pid: 1 }], ollama: [], vllm: [], sglang: [], tgi: [], flm: [],
+      lemonade: [{ pid: 2 }], other: [{ pid: 3 }],
+      'mystery-engine': [{ pid: 4 }],
+      ollama_models: [{ name: 'x' }],
+    } as Sample['llm'];
+    expect(llmProcesses(llm).map((p) => p.pid)).toEqual([1, 2, 3, 4]);
   });
 });

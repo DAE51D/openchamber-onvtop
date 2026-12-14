@@ -26,7 +26,9 @@ export function parseBusctlReply(stdout: string): ProcessResult {
 }
 
 export function llmProcesses(llm: LlmSample): LlmProcess[] {
-  return [llm.llama, llm.ollama, llm.vllm, llm.sglang, llm.tgi, llm.flm].flatMap((list) => list ?? []);
+  return Object.entries(llm)
+    .filter(([key]) => key !== 'ollama_models')
+    .flatMap(([, list]) => (list ?? []) as LlmProcess[]);
 }
 
 // Mirrors knvtop: kill when we can kill anyone (passwordless sudo) or own the process.

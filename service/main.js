@@ -30,7 +30,7 @@ function parseBusctlReply(stdout) {
   return { ok: match[1] === "true", message };
 }
 function llmProcesses(llm) {
-  return [llm.llama, llm.ollama, llm.vllm, llm.sglang, llm.tgi, llm.flm].flatMap((list) => list ?? []);
+  return Object.entries(llm).filter(([key]) => key !== "ollama_models").flatMap(([, list]) => list ?? []);
 }
 
 // src/shared/sources.ts
@@ -98,21 +98,28 @@ function normalizeSample(value) {
   }
   const rawLlm = data.llm && typeof data.llm === "object" ? data.llm : {};
   const list = (key) => Array.isArray(rawLlm[key]) ? rawLlm[key] : [];
+  const llm = {
+    llama: list("llama"),
+    ollama: list("ollama"),
+    vllm: list("vllm"),
+    sglang: list("sglang"),
+    tgi: list("tgi"),
+    flm: list("flm"),
+    lemonade: list("lemonade"),
+    other: list("other"),
+    ollama_models: list("ollama_models")
+  };
+  for (const key of Object.keys(rawLlm)) {
+    if (!(key in llm) && Array.isArray(rawLlm[key]))
+      llm[key] = rawLlm[key];
+  }
   return {
     gpu: data.gpu,
     npu: data.npu && typeof data.npu === "object" ? data.npu : null,
     sys: data.sys,
     current_user: typeof data.current_user === "string" ? data.current_user : undefined,
     can_kill_all: typeof data.can_kill_all === "boolean" ? data.can_kill_all : undefined,
-    llm: {
-      llama: list("llama"),
-      ollama: list("ollama"),
-      vllm: list("vllm"),
-      sglang: list("sglang"),
-      tgi: list("tgi"),
-      flm: list("flm"),
-      ollama_models: list("ollama_models")
-    }
+    llm
   };
 }
 async function fetchLocalSample() {
@@ -354,7 +361,7 @@ var server = http.createServer((req, res) => {
       sample: lastSample ?? {
         gpu: { util: null, mem_used: null, mem_total: null, temp: null, power_w: null, power_cap_w: null },
         sys: { ram_used: 0, ram_total: 0, swap_used: 0, swap_total: 0, load1: 0, load5: 0, load15: 0, cpu: null },
-        llm: { llama: [], ollama: [], vllm: [], sglang: [], tgi: [], flm: [], ollama_models: [] }
+        llm: { llama: [], ollama: [], vllm: [], sglang: [], tgi: [], flm: [], lemonade: [], other: [], ollama_models: [] }
       },
       history,
       timestamp: lastTimestamp,

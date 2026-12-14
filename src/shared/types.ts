@@ -39,6 +39,7 @@ export type LlmProcess = {
   user?: string;
   model?: string | null;
   alias?: string | null;
+  backend?: string | null; // Lemonade backend name (loom, halogen, ...) on lemonade cards
   subcmd?: string | null;
   ngl?: string | null;
   ctx?: string | null;
@@ -70,7 +71,12 @@ export type LlmSample = {
   sglang: LlmProcess[];
   tgi: LlmProcess[];
   flm: LlmProcess[];
+  lemonade: LlmProcess[];
+  other: LlmProcess[];
   ollama_models: OllamaModel[];
+  // Engine keys from a future daemon pass through instead of being dropped;
+  // clients render them with a grey generic card (label = the raw key).
+  [engine: string]: LlmProcess[] | OllamaModel[];
 };
 
 export type Sample = {

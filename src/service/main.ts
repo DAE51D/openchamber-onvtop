@@ -59,21 +59,29 @@ function normalizeSample(value: unknown): Sample {
   }
   const rawLlm = data.llm && typeof data.llm === 'object' ? data.llm : {};
   const list = (key: string) => Array.isArray(rawLlm[key]) ? rawLlm[key] : [];
+  const llm: Record<string, any> = {
+    llama: list('llama'),
+    ollama: list('ollama'),
+    vllm: list('vllm'),
+    sglang: list('sglang'),
+    tgi: list('tgi'),
+    flm: list('flm'),
+    lemonade: list('lemonade'),
+    other: list('other'),
+    ollama_models: list('ollama_models'),
+  };
+  // Engine keys this client does not know yet pass through instead of being
+  // dropped, so a future daemon's new engines render with the grey card.
+  for (const key of Object.keys(rawLlm)) {
+    if (!(key in llm) && Array.isArray(rawLlm[key])) llm[key] = rawLlm[key];
+  }
   return {
     gpu: data.gpu,
     npu: data.npu && typeof data.npu === 'object' ? data.npu : null,
     sys: data.sys,
     current_user: typeof data.current_user === 'string' ? data.current_user : undefined,
     can_kill_all: typeof data.can_kill_all === 'boolean' ? data.can_kill_all : undefined,
-    llm: {
-      llama: list('llama'),
-      ollama: list('ollama'),
-      vllm: list('vllm'),
-      sglang: list('sglang'),
-      tgi: list('tgi'),
-      flm: list('flm'),
-      ollama_models: list('ollama_models'),
-    },
+    llm,
   } as Sample;
 }
 
@@ -316,7 +324,7 @@ const server = http.createServer((req, res) => {
       sample: lastSample ?? {
         gpu: { util: null, mem_used: null, mem_total: null, temp: null, power_w: null, power_cap_w: null },
         sys: { ram_used: 0, ram_total: 0, swap_used: 0, swap_total: 0, load1: 0, load5: 0, load15: 0, cpu: null },
-        llm: { llama: [], ollama: [], vllm: [], sglang: [], tgi: [], flm: [], ollama_models: [] },
+        llm: { llama: [], ollama: [], vllm: [], sglang: [], tgi: [], flm: [], lemonade: [], other: [], ollama_models: [] },
       },
       history,
       timestamp: lastTimestamp,

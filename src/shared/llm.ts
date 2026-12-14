@@ -1,6 +1,17 @@
 import type { LlmProcess, LlmSample, OllamaModel } from './types.ts';
 
-export type Engine = 'llama' | 'ollama' | 'vllm' | 'sglang' | 'tgi' | 'flm';
+export type Engine =
+  | 'llama'
+  | 'ollama'
+  | 'vllm'
+  | 'sglang'
+  | 'tgi'
+  | 'flm'
+  | 'lemonade'
+  | 'other'
+  // Engine keys from a future daemon: kept as-is so clients can render them
+  // with the generic grey card instead of dropping them.
+  | (string & {});
 
 export type LlmCard = {
   key: string;
@@ -10,35 +21,46 @@ export type LlmCard = {
   ollamaModel?: OllamaModel;
 };
 
-const ENGINE_LABELS: Record<Engine, string> = {
+const ENGINE_LABELS: Record<string, string> = {
   llama: 'llama.cpp',
   ollama: 'Ollama',
   vllm: 'vLLM',
   sglang: 'SGLang',
   tgi: 'Hugging Face TGI',
   flm: 'FastFlowLM',
+  lemonade: 'Lemonade',
+  other: 'Other AI',
 };
 
-export function engineLabel(engine: Engine): string {
-  return ENGINE_LABELS[engine];
+export function engineLabel(engine: string): string {
+  return ENGINE_LABELS[engine] ?? engine;
 }
 
 export function collectLlmCards(llm: LlmSample): LlmCard[] {
   const cards: LlmCard[] = [];
-  const processEngines: Engine[] = ['llama', 'ollama', 'vllm', 'sglang', 'tgi', 'flm'];
 
-  for (const engine of processEngines) {
-    for (const process of llm[engine] ?? []) {
-      // Serve processes without a model identifier are not useful as model
-      // cards; the loaded Ollama model list is supplied separately below.
-      if (engine === 'ollama' || !process.model) continue;
-      const title = process.alias || process.model;
-      cards.push({
-        key: `process:${engine}:${process.pid}`,
-        engine,
-        title,
-        process,
-      });
+  // Iterate every engine key the sample carries (plus any unknown key from a
+  // future daemon) instead of a fixed list, so a new engine never needs a
+  // client release. `ollama_models` is the loaded-model list, handled below.
+  for (const [engine, value] of Object.entries(llm)) {
+    if (engine === 'ollama_models') continue;
+    for (const process of (value ?? []) as LlmProcess[]) {
+      // Ollama serve processes are not model cards (its loaded-model list
+      // comes separately below). Everything else needs a model identifier —
+      // except Lemonade (the lemond gateway card and backend children carry
+      // a backend name instead of a model file) and engine keys this client
+      // has never heard of, which render via the grey generic fallback.
+      const known = engine in ENGINE_LABELS;
+      if (engine !== 'ollama' && (engine === 'lemonade' || !known || process.model)) {
+        const title =
+          process.alias || process.model || process.backend || process.name || engine;
+        cards.push({
+          key: `process:${engine}:${process.pid}`,
+          engine,
+          title,
+          process,
+        });
+      }
     }
   }
 
