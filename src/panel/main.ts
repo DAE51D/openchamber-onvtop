@@ -4,7 +4,7 @@ import { applyHostReady } from '@openchamber/sdk/ui';
 
 import { COLORS } from '../shared/colors.ts';
 import { canKill, canRestart, type ProcessAction } from '../shared/process.ts';
-import { collectLlmCards, displayFlags, engineLabel, type LlmCard } from '../shared/llm.ts';
+import { collectLlmCards, displayFlags, type LlmCard } from '../shared/llm.ts';
 import { type HistorySeries, type Sample, type Stats, HISTORY_LENGTH } from '../shared/types.ts';
 import {
   parseSeriesVisibility,
@@ -1034,56 +1034,44 @@ async function runProcessAction(view: LlmCardView, action: ProcessAction): Promi
 }
 
 const onNpu = (card: LlmCard): boolean =>
-  card.engine === 'flm' || (card.process?.type ?? []).includes('npu');
+  card.card.task.engine === 'flm' || (card.card.gpu?.types ?? []).includes('npu');
 
 function cardMeta(card: LlmCard): string {
-  const process = card.process;
-  if (!process) {
-    const model = card.ollamaModel;
-    if (!model) return '';
-    return [
-      model.parameter_size && `parameters: ${model.parameter_size}`,
-      model.quantization && `quant: ${model.quantization}`,
-    ].filter(Boolean).join('   ·   ');
-  }
+  const { process, task } = card.card;
   return [
     process.user && `user: ${process.user}`,
     // Device tag only on hosts that have an NPU, so GPU-only setups stay uncluttered.
     npuPresent && `device: ${onNpu(card) ? 'NPU' : 'GPU'}`,
-    process.ngl && `ngl: ${process.ngl}`,
-    process.ctx && `ctx: ${process.ctx}`,
-    process.parallel && `parallel: ${process.parallel}`,
+    task.flags['n-gpu-layers'] && `ngl: ${task.flags['n-gpu-layers']}`,
+    task.flags['ctx-size'] && `ctx: ${task.flags['ctx-size']}`,
+    task.flags.parallel && `parallel: ${task.flags.parallel}`,
     process.threads && `threads: ${process.threads}`,
-    process.port && `port: ${process.port}`,
-    `pid: ${process.pid}`,
+    task.port && `port: ${task.port}`,
+    `pid: ${card.card.pid}`,
   ].filter(Boolean).join('   ·   ');
 }
 
 function updateLlmCard(view: LlmCardView, card: LlmCard, stats: Stats): void {
+  // Transitional: the daemon pins a color per engine (card.style.color);
+  // Task 7 renders it directly. Theme default until then.
   view.element.style.setProperty('--engine-color', ENGINE_COLORS[card.engine] ?? ENGINE_FALLBACK_COLOR);
-  // Kill/restart only for real processes, only when the source accepts control.
-  const proc = card.process;
-  view.pid = proc?.pid ?? 0;
-  const killable = !!proc && stats.controlAvailable && canKill(stats.sample, proc);
-  const restartable = !!proc && stats.controlAvailable && canRestart(stats.sample, proc);
+  // Kill/restart only when the source accepts control.
+  const taskCard = card.card;
+  view.pid = taskCard.pid;
+  const killable = stats.controlAvailable && canKill(stats.sample, taskCard);
+  const restartable = stats.controlAvailable && canRestart(stats.sample, taskCard);
   view.killButton.hidden = !killable;
   view.restartButton.hidden = !restartable;
   view.actions.hidden = !killable && !restartable;
-  view.title.textContent = `${engineLabel(card.engine)}  [${card.title}]`;
+  // The daemon-resolved title, rendered verbatim.
+  view.title.textContent = taskCard.task.title;
 
-  if (card.process) {
-    const process = card.process;
-    const device = npuPresent && onNpu(card) ? 'NPU' : 'GPU';
-    view.stats.textContent = `${device} (proc): ${processPercent(process.gpu_pct)}   ${device} MEM (proc): ${processMiB(process.vram_kb)}   CPU: ${processPercent(process.cpu_pct)}   RSS: ${processMiB(process.rss_kb)}`;
-  } else if (card.ollamaModel) {
-    const model = card.ollamaModel;
-    const size = model.size ? formatBytes(model.size) : 'N/A';
-    const vram = model.size_vram ? formatBytes(model.size_vram) : 'N/A';
-    view.stats.textContent = `Model size: ${size}   GPU memory: ${vram}`;
-  }
+  const process = taskCard.process;
+  const device = npuPresent && onNpu(card) ? 'NPU' : 'GPU';
+  view.stats.textContent = `${device} (proc): ${processPercent(taskCard.gpu?.pct)}   ${device} MEM (proc): ${processMiB(taskCard.gpu?.vram_kb)}   CPU: ${processPercent(process.cpu_pct)}   RSS: ${processMiB(process.rss_kb)}`;
 
   view.meta.textContent = cardMeta(card);
-  const argv = card.process?.argv ?? [];
+  const argv = taskCard.process.argv ?? [];
   const flags = displayFlags(argv);
   const signature = JSON.stringify(flags);
   if (signature !== view.flagsSignature) {
@@ -1105,7 +1093,7 @@ function updateLlmCard(view: LlmCardView, card: LlmCard, stats: Stats): void {
 }
 
 function updateLlmCards(stats: Stats): void {
-  const cards = collectLlmCards(stats.sample.llm);
+  const cards = collectLlmCards(stats.sample);
   llmSection.hidden = cards.length === 0;
   const activeKeys = new Set(cards.map(({ key }) => key));
 

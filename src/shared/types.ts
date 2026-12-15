@@ -32,27 +32,35 @@ export type SysSample = {
   cpu: number | null; // %
 };
 
-export type LlmProcess = {
+// Schema 2 (nvstats-service v2.0.0): one flat `tasks` array of cards replaces
+// the old per-engine `llm` buckets and `gpu_procs`. The daemon is the single
+// source of truth for category, title and color — clients render `task.title`
+// verbatim and hold no classification, filtering (beyond the category toggle)
+// or title logic.
+export type TaskCard = {
   pid: number;
-  engine?: string;
-  name?: string;
-  user?: string;
-  model?: string | null;
-  alias?: string | null;
-  backend?: string | null; // Lemonade backend name (loom, halogen, ...) on lemonade cards
-  subcmd?: string | null;
-  ngl?: string | null;
-  ctx?: string | null;
-  parallel?: string | null;
-  port?: string | null;
-  argv?: string[];
-  gpu_pct?: number | null;
-  vram_kb?: number | null;
-  cpu_pct?: number | null;
-  rss_kb?: number | null;
-  threads?: number | null;
-  type?: string[];
-  unit?: string | null; // "system:x.service" / "user:x.service"; null when not in a restartable unit
+  process: {
+    name: string;
+    user: string;
+    unit: string | null; // "system:x.service" / "user:x.service"; null when not in a restartable unit
+    cmdline: string;
+    argv?: string[];
+    rss_kb: number | null;
+    threads: number | null;
+    cpu_pct: number | null;
+  };
+  gpu: { pct: number | null; vram_kb: number | null; types: string[] | null } | null;
+  task: {
+    category: 'llm' | 'gpu';
+    engine: string | null;
+    title: string; // daemon-resolved display string, rendered verbatim
+    model: string | null;
+    backend: string | null;
+    port: string | null;
+    alias: string | null;
+    flags: Record<string, string>; // server-parsed runtime knobs, keyed by argv spelling
+  };
+  style: { color: string | null };
 };
 
 export type OllamaModel = {
@@ -64,26 +72,15 @@ export type OllamaModel = {
   parameter_size?: string | null;
 };
 
-export type LlmSample = {
-  llama: LlmProcess[];
-  ollama: LlmProcess[];
-  vllm: LlmProcess[];
-  sglang: LlmProcess[];
-  tgi: LlmProcess[];
-  flm: LlmProcess[];
-  lemonade: LlmProcess[];
-  other: LlmProcess[];
-  ollama_models: OllamaModel[];
-  // Engine keys from a future daemon pass through instead of being dropped;
-  // clients render them with a grey generic card (label = the raw key).
-  [engine: string]: LlmProcess[] | OllamaModel[];
-};
-
 export type Sample = {
   gpu: GpuSample;
   npu?: NpuSample | null;
   sys: SysSample;
-  llm: LlmSample;
+  tasks: TaskCard[];
+  ollama_models: OllamaModel[];
+  // Set when the daemon's schema is not 2 ("upgrade needed"): the sample still
+  // passes through so the panel can banner instead of showing an empty list.
+  schemaError: string | null;
   // Local D-Bus samples only; absent over HTTP (read-only).
   current_user?: string;
   can_kill_all?: boolean;

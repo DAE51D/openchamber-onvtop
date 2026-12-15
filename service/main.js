@@ -8,6 +8,68 @@ var HISTORY_LENGTH = 21;
 var HISTORY_POINTS = HISTORY_LENGTH + 4;
 var SAMPLE_INTERVAL_MS = 1000;
 
+// src/shared/normalize.ts
+var EXPECTED_SCHEMA = 2;
+function normalizeCard(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return null;
+  const card = value;
+  if (typeof card.pid !== "number")
+    return null;
+  const process2 = card.process && typeof card.process === "object" ? card.process : {};
+  const task = card.task && typeof card.task === "object" ? card.task : {};
+  return {
+    pid: card.pid,
+    process: {
+      name: typeof process2.name === "string" ? process2.name : "",
+      user: typeof process2.user === "string" ? process2.user : "",
+      unit: typeof process2.unit === "string" ? process2.unit : null,
+      cmdline: typeof process2.cmdline === "string" ? process2.cmdline : "",
+      argv: Array.isArray(process2.argv) ? process2.argv : [],
+      rss_kb: typeof process2.rss_kb === "number" ? process2.rss_kb : null,
+      threads: typeof process2.threads === "number" ? process2.threads : null,
+      cpu_pct: typeof process2.cpu_pct === "number" ? process2.cpu_pct : null
+    },
+    gpu: card.gpu && typeof card.gpu === "object" && !Array.isArray(card.gpu) ? {
+      pct: typeof card.gpu.pct === "number" ? card.gpu.pct : null,
+      vram_kb: typeof card.gpu.vram_kb === "number" ? card.gpu.vram_kb : null,
+      types: Array.isArray(card.gpu.types) ? card.gpu.types : null
+    } : null,
+    task: {
+      category: task.category === "gpu" ? "gpu" : "llm",
+      engine: typeof task.engine === "string" ? task.engine : null,
+      title: typeof task.title === "string" ? task.title : "",
+      model: typeof task.model === "string" ? task.model : null,
+      backend: typeof task.backend === "string" ? task.backend : null,
+      port: typeof task.port === "string" ? task.port : null,
+      alias: typeof task.alias === "string" ? task.alias : null,
+      flags: task.flags && typeof task.flags === "object" && !Array.isArray(task.flags) ? { ...task.flags } : {}
+    },
+    style: { color: card.style && typeof card.style.color === "string" ? card.style.color : null }
+  };
+}
+function normalizeSample(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("invalid nvstats response");
+  }
+  const data = value;
+  if (!data.gpu || !data.sys || typeof data.gpu !== "object" || typeof data.sys !== "object") {
+    throw new Error("invalid nvstats response: missing GPU or system data");
+  }
+  const schema = data.schema;
+  const schemaError = schema === EXPECTED_SCHEMA ? null : `nvstats-service schema ${schema === undefined ? "missing" : JSON.stringify(schema)}; this onvtop expects schema ${EXPECTED_SCHEMA} — update nvstats-service`;
+  return {
+    gpu: data.gpu,
+    npu: data.npu && typeof data.npu === "object" ? data.npu : null,
+    sys: data.sys,
+    tasks: Array.isArray(data.tasks) ? data.tasks.map(normalizeCard).filter((c) => c !== null) : [],
+    ollama_models: Array.isArray(data.ollama_models) ? data.ollama_models : [],
+    schemaError,
+    current_user: typeof data.current_user === "string" ? data.current_user : undefined,
+    can_kill_all: typeof data.can_kill_all === "boolean" ? data.can_kill_all : undefined
+  };
+}
+
 // src/shared/series.ts
 var percentOf = (value, total) => value === null || total === null || total <= 0 ? null : value / total * 100;
 var powerPercent = (watts, capWatts) => watts === null ? null : Math.min(100, watts * 100 / (capWatts || 100));
@@ -28,9 +90,6 @@ function parseBusctlReply(stdout) {
   const message = match[2].replace(/\\(.)/g, (_, c) => c === "n" ? `
 ` : c);
   return { ok: match[1] === "true", message };
-}
-function llmProcesses(llm) {
-  return Object.entries(llm).filter(([key]) => key !== "ollama_models").flatMap(([, list]) => list ?? []);
 }
 
 // src/shared/sources.ts
@@ -87,40 +146,6 @@ function push(series, value) {
   while (series.length > HISTORY_POINTS) {
     series.shift();
   }
-}
-function normalizeSample(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("invalid nvstats response");
-  }
-  const data = value;
-  if (!data.gpu || !data.sys || typeof data.gpu !== "object" || typeof data.sys !== "object") {
-    throw new Error("invalid nvstats response: missing GPU or system data");
-  }
-  const rawLlm = data.llm && typeof data.llm === "object" ? data.llm : {};
-  const list = (key) => Array.isArray(rawLlm[key]) ? rawLlm[key] : [];
-  const llm = {
-    llama: list("llama"),
-    ollama: list("ollama"),
-    vllm: list("vllm"),
-    sglang: list("sglang"),
-    tgi: list("tgi"),
-    flm: list("flm"),
-    lemonade: list("lemonade"),
-    other: list("other"),
-    ollama_models: list("ollama_models")
-  };
-  for (const key of Object.keys(rawLlm)) {
-    if (!(key in llm) && Array.isArray(rawLlm[key]))
-      llm[key] = rawLlm[key];
-  }
-  return {
-    gpu: data.gpu,
-    npu: data.npu && typeof data.npu === "object" ? data.npu : null,
-    sys: data.sys,
-    current_user: typeof data.current_user === "string" ? data.current_user : undefined,
-    can_kill_all: typeof data.can_kill_all === "boolean" ? data.can_kill_all : undefined,
-    llm
-  };
 }
 async function fetchLocalSample() {
   const uid = process.getuid?.();
@@ -332,7 +357,7 @@ var server = http.createServer((req, res) => {
           send(res, 200, { ok: false, message: "Process control needs the Local D-Bus source" });
           return;
         }
-        if (!lastSample || !llmProcesses(lastSample.llm).some((p) => p.pid === pid)) {
+        if (!lastSample || !lastSample.tasks.some((t) => t.pid === pid)) {
           send(res, 200, { ok: false, message: "process not found" });
           return;
         }
@@ -361,7 +386,9 @@ var server = http.createServer((req, res) => {
       sample: lastSample ?? {
         gpu: { util: null, mem_used: null, mem_total: null, temp: null, power_w: null, power_cap_w: null },
         sys: { ram_used: 0, ram_total: 0, swap_used: 0, swap_total: 0, load1: 0, load5: 0, load15: 0, cpu: null },
-        llm: { llama: [], ollama: [], vllm: [], sglang: [], tgi: [], flm: [], lemonade: [], other: [], ollama_models: [] }
+        tasks: [],
+        ollama_models: [],
+        schemaError: null
       },
       history,
       timestamp: lastTimestamp,
