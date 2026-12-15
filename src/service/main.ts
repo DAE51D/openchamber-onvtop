@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { type HistorySeries, type Sample, type Stats, HISTORY_POINTS, SAMPLE_INTERVAL_MS } from '../shared/types.ts';
 import { normalizeSample } from '../shared/normalize.ts';
 import { percentOf, powerPercent } from '../shared/series.ts';
-import { isProcessAction, llmProcesses, parseBusctlReply, parsePid, type ProcessAction, type ProcessResult } from '../shared/process.ts';
+import { canControlPid, decideProcessAction, isProcessAction, parseBusctlReply, parsePid, type ProcessAction, type ProcessResult } from '../shared/process.ts';
 import { normalizeRemoteHost, remoteSampleUrl, sameServiceSource, type ServiceSource } from '../shared/sources.ts';
 
 const execFileAsync = promisify(execFile);
@@ -261,12 +261,15 @@ const server = http.createServer((req, res) => {
         // renders only LLM-category tasks, so the guard must match that
         // predicate — otherwise a GPU-category pid (e.g. a desktop/browser)
         // could be killed/Restarted through a crafted request even though it
-        // is never shown.
-        if (!lastSample || !llmProcesses(lastSample).some((t) => t.pid === pid)) {
+        // is never shown. canControlPid requires an EXPLICIT daemon-provided
+        // 'llm' category: normalize.ts defaults a missing/unknown category to
+        // 'llm' for rendering, but process control is the destructive path and
+        // must not act on a process the daemon did not classify as an LLM.
+        if (!canControlPid(lastSample, pid)) {
           send(res, 200, { ok: false, message: 'process not found' });
           return;
         }
-        send(res, 200, await runProcessAction(action, pid));
+        send(res, 200, await decideProcessAction(true, () => runProcessAction(action, pid)));
         void tick();
       } catch (error) {
         if (res.headersSent) return;

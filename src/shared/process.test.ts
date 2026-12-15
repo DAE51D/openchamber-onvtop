@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  canControlPid,
   canKill,
   canRestart,
+  decideProcessAction,
   isProcessAction,
   llmProcesses,
   parseBusctlReply,
@@ -72,5 +74,41 @@ describe('process control helpers', () => {
     const gpuTask = card({ pid: 3, task: { category: 'gpu', engine: null, title: 't', model: null, backend: null, port: null, alias: null, flags: {} } });
     expect(llmProcesses(sample({ tasks: [llm, gpuTask, other] }))).toEqual([llm, other]);
     expect(llmProcesses(sample({}))).toEqual([]);
+  });
+
+  test('canControlPid requires an explicit llm category', () => {
+    // The destructive /process path is strict: only a pid whose daemon-provided
+    // category is EXPLICITLY 'llm' is eligible. A gpu-category pid, a pid not in
+    // the sample, or a null sample are all refused.
+    const llm = card({ pid: 1 });
+    const gpuTask = card({ pid: 2, task: { category: 'gpu', engine: null, title: 't', model: null, backend: null, port: null, alias: null, flags: {} } });
+    const s = sample({ tasks: [llm, gpuTask] });
+    expect(canControlPid(s, 1)).toBe(true);
+    expect(canControlPid(s, 2)).toBe(false);
+    expect(canControlPid(s, 999)).toBe(false);
+    expect(canControlPid(null, 1)).toBe(false);
+    // A task whose category normalize defaulted (unknown string) is not llm.
+    const unknown = card({ pid: 3, task: { category: 'nonsense' as never, engine: null, title: 't', model: null, backend: null, port: null, alias: null, flags: {} } });
+    expect(canControlPid(sample({ tasks: [unknown] }), 3)).toBe(false);
+  });
+
+  test('decideProcessAction: a mixed LLM/GPU sample rejects the GPU pid without calling the daemon, dispatches for the LLM pid', async () => {
+    // Mirrors the service's /process flow: guard (canControlPid) then decide.
+    // The stub executor records whether the daemon was touched.
+    const llm = card({ pid: 1 });
+    const gpuTask = card({ pid: 2, task: { category: 'gpu', engine: null, title: 't', model: null, backend: null, port: null, alias: null, flags: {} } });
+    const s = sample({ tasks: [llm, gpuTask] });
+    let daemonCalls = 0;
+    const run = async () => { daemonCalls++; return { ok: true, message: 'killed' }; };
+
+    // GPU pid: rejected, daemon NOT called.
+    const gpuResult = await decideProcessAction(canControlPid(s, 2), run);
+    expect(gpuResult).toEqual({ ok: false, message: 'process not found' });
+    expect(daemonCalls).toBe(0);
+
+    // LLM pid: dispatched, daemon called once.
+    const llmResult = await decideProcessAction(canControlPid(s, 1), run);
+    expect(llmResult).toEqual({ ok: true, message: 'killed' });
+    expect(daemonCalls).toBe(1);
   });
 });

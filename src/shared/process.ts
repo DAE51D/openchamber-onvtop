@@ -31,6 +31,30 @@ export function llmProcesses(sample: Sample): TaskCard[] {
   return (sample.tasks ?? []).filter((t) => t.task.category === 'llm');
 }
 
+// Whether a /process (kill/restart) request for `pid` may be forwarded. The
+// destructive path is strict: the pid must resolve to a card whose daemon-
+// provided category is EXPLICITLY 'llm'. A missing or unknown category is not
+// eligible — normalize.ts defaults those to 'llm' for rendering, but process
+// control must not act on a process the daemon did not classify as an LLM.
+export function canControlPid(sample: Sample | null, pid: number): boolean {
+  const card = (sample?.tasks ?? []).find((t) => t.pid === pid);
+  return !!card && card.task.category === 'llm';
+}
+
+// The /process decision, as a pure function so the destructive path is testable
+// without a live D-Bus: given a guard verdict and an action executor, either
+// reject (the executor is NEVER called) or dispatch. The service wires the real
+// `canControlPid` guard and `runProcessAction` executor into this; a test wires
+// a mixed LLM/GPU sample and a stub executor to prove a GPU pid is rejected
+// without the daemon being touched, and an LLM pid dispatches.
+export async function decideProcessAction(
+  eligible: boolean,
+  run: () => Promise<ProcessResult>,
+): Promise<ProcessResult> {
+  if (!eligible) return { ok: false, message: 'process not found' };
+  return run();
+}
+
 // Mirrors knvtop: kill when we can kill anyone (passwordless sudo) or own the process.
 export function canKill(sample: Sample, card: TaskCard): boolean {
   return !!sample.can_kill_all || (!!sample.current_user && card.process.user === sample.current_user);
