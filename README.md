@@ -35,7 +35,7 @@ Remote mode does not send an authentication token. Configure the HTTP endpoint w
 
 > You do **not** need to install the [knvtop Plasma widget](https://store.kde.org/p/2370069/). Install the shared daemon once; both [knvtop](https://github.com/DAE51D/knvtop) and onvtop can use it.
 
-Model cards are currently built from lightweight Linux process-argument detection for llama.cpp, Ollama, vLLM, SGLang, Hugging Face TGI, and FastFlowLM (NPU). On hosts with an NPU each card is labeled NPU or GPU; NPU utilization is an activity estimate because the driver has no busy counter, and NPU memory is the same unified system RAM as the CPU and GPU. Without an NPU none of this is shown. Desktop clients are not listed as model processes. Per-model CPU/GPU counters are shown only when the runtime exposes them; Ollama model cards use Ollama's loaded-model API data.
+Model cards are currently built from lightweight Linux process-argument detection for llama.cpp, Ollama, vLLM, SGLang, Hugging Face TGI, FastFlowLM (NPU), and Lemonade-managed backends, plus a grey "Other AI" card for any process with a model file or standard model flag and for engine keys it has not seen before. On hosts with an NPU each card is labeled NPU or GPU; NPU utilization is an activity estimate because the driver has no busy counter, and NPU memory is the same unified system RAM as the CPU and GPU. Without an NPU none of this is shown. Desktop clients are not listed as model processes. Per-model CPU/GPU counters are shown only when the runtime exposes them; Ollama model cards use Ollama's loaded-model API data.
 
 ## Install the shared daemon
 
