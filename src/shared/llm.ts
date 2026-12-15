@@ -29,7 +29,7 @@ export function llmCards(sample: Sample): PanelCard[] {
   return cards;
 }
 
-export type FlagEntry = { key: string; value: string };
+export type FlagEntry = { key: string; value: string | null };
 
 // The daemon parsed argv into `task.flags` (keys keep their argv spelling);
 // the client only sorts them for stable display. No parsing here.

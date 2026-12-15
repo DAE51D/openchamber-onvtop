@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { type HistorySeries, type Sample, type Stats, HISTORY_POINTS, SAMPLE_INTERVAL_MS } from '../shared/types.ts';
 import { normalizeSample } from '../shared/normalize.ts';
 import { percentOf, powerPercent } from '../shared/series.ts';
-import { isProcessAction, parseBusctlReply, parsePid, type ProcessAction, type ProcessResult } from '../shared/process.ts';
+import { isProcessAction, llmProcesses, parseBusctlReply, parsePid, type ProcessAction, type ProcessResult } from '../shared/process.ts';
 import { normalizeRemoteHost, remoteSampleUrl, sameServiceSource, type ServiceSource } from '../shared/sources.ts';
 
 const execFileAsync = promisify(execFile);
@@ -257,8 +257,12 @@ const server = http.createServer((req, res) => {
           send(res, 200, { ok: false, message: 'Process control needs the Local D-Bus source' });
           return;
         }
-        // Only act on pids the user can currently see on a card.
-        if (!lastSample || !lastSample.tasks.some((t) => t.pid === pid)) {
+        // Only act on pids the user can currently see on a card. The panel
+        // renders only LLM-category tasks, so the guard must match that
+        // predicate — otherwise a GPU-category pid (e.g. a desktop/browser)
+        // could be killed/Restarted through a crafted request even though it
+        // is never shown.
+        if (!lastSample || !llmProcesses(lastSample).some((t) => t.pid === pid)) {
           send(res, 200, { ok: false, message: 'process not found' });
           return;
         }

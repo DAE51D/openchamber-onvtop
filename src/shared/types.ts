@@ -58,7 +58,7 @@ export type TaskCard = {
     backend: string | null;
     port: string | null;
     alias: string | null;
-    flags: Record<string, string>; // server-parsed runtime knobs, keyed by argv spelling
+    flags: Record<string, string | null>; // server-parsed runtime knobs, keyed by argv spelling; valueless flags (--flash-attn) carry null
   };
   style: { color: string | null };
 };

@@ -91,6 +91,9 @@ function parseBusctlReply(stdout) {
 ` : c);
   return { ok: match[1] === "true", message };
 }
+function llmProcesses(sample) {
+  return (sample.tasks ?? []).filter((t) => t.task.category === "llm");
+}
 
 // src/shared/sources.ts
 var HOST_PATTERN = /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)(?:\.(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?))*\.?$/;
@@ -357,7 +360,7 @@ var server = http.createServer((req, res) => {
           send(res, 200, { ok: false, message: "Process control needs the Local D-Bus source" });
           return;
         }
-        if (!lastSample || !lastSample.tasks.some((t) => t.pid === pid)) {
+        if (!lastSample || !llmProcesses(lastSample).some((t) => t.pid === pid)) {
           send(res, 200, { ok: false, message: "process not found" });
           return;
         }
