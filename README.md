@@ -6,7 +6,7 @@ For those using local LLM, the [original nvtop CLI](https://github.com/syllo/nvt
 * Kubuntu /[ KDE widget](https://github.com/DAE51D/knvtop)
 * [Vobot Minidock LCD app](https://github.com/DAE51D/vobot-apps/tree/main/nvtop)
 
-GPU-focused OpenChamber rail panel and compact Work Status graph, powered by the standalone [nvstats-service](https://github.com/DAE51D/nvstats-service) daemon.
+GPU-focused OpenChamber rail panel and compact Work Status graph, powered by the standalone [nvstats-service](https://github.com/DAE51D/nvstats-service) daemon. Requires nvstats-service ≥ 2.0.0 (schema 2).
 
 The panel includes per-model cards for detected local inference processes, with process CPU/GPU/memory metrics and parsed launch flags where available. With the **Local D-Bus** source, each card also has two-click **Restart** (orange) and **Kill** (red) buttons, like knvtop. Kill appears when nvstats can kill any process or you own it; Restart needs the process to run in a systemd unit (system units need passwordless sudo). The remote HTTP source stays read-only.
 

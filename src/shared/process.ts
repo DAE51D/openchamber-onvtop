@@ -1,5 +1,5 @@
 // Process control (kill / restart) helpers shared by the service and panel.
-import type { LlmProcess, LlmSample, Sample } from './types.ts';
+import type { Sample, TaskCard } from './types.ts';
 
 export type ProcessAction = 'kill' | 'restart';
 
@@ -25,19 +25,20 @@ export function parseBusctlReply(stdout: string): ProcessResult {
   return { ok: match[1] === 'true', message };
 }
 
-export function llmProcesses(llm: LlmSample): LlmProcess[] {
-  return Object.entries(llm)
-    .filter(([key]) => key !== 'ollama_models')
-    .flatMap(([, list]) => (list ?? []) as LlmProcess[]);
+// The LLM-only filter: `tasks.filter(t => t.task.category === 'llm')` — the
+// daemon already decided what is a task and its category, nothing else here.
+export function llmProcesses(sample: Sample): TaskCard[] {
+  return (sample.tasks ?? []).filter((t) => t.task.category === 'llm');
 }
 
 // Mirrors knvtop: kill when we can kill anyone (passwordless sudo) or own the process.
-export function canKill(sample: Sample, process: LlmProcess): boolean {
-  return !!sample.can_kill_all || (!!sample.current_user && process.user === sample.current_user);
+export function canKill(sample: Sample, card: TaskCard): boolean {
+  return !!sample.can_kill_all || (!!sample.current_user && card.process.user === sample.current_user);
 }
 
 // Restart needs the process to live in a systemd unit; system units need sudo.
-export function canRestart(sample: Sample, process: LlmProcess): boolean {
-  if (!process.unit) return false;
-  return process.unit.startsWith('user:') || !!sample.can_kill_all;
+export function canRestart(sample: Sample, card: TaskCard): boolean {
+  const unit = card.process.unit;
+  if (!unit) return false;
+  return unit.startsWith('user:') || !!sample.can_kill_all;
 }

@@ -4,8 +4,9 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import { type HistorySeries, type Sample, type Stats, HISTORY_POINTS, SAMPLE_INTERVAL_MS } from '../shared/types.ts';
+import { normalizeSample } from '../shared/normalize.ts';
 import { percentOf, powerPercent } from '../shared/series.ts';
-import { isProcessAction, llmProcesses, parseBusctlReply, parsePid, type ProcessAction, type ProcessResult } from '../shared/process.ts';
+import { isProcessAction, parseBusctlReply, parsePid, type ProcessAction, type ProcessResult } from '../shared/process.ts';
 import { normalizeRemoteHost, remoteSampleUrl, sameServiceSource, type ServiceSource } from '../shared/sources.ts';
 
 const execFileAsync = promisify(execFile);
@@ -47,42 +48,6 @@ function push(series: (number | null)[], value: number | null) {
   while (series.length > HISTORY_POINTS) {
     series.shift();
   }
-}
-
-function normalizeSample(value: unknown): Sample {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('invalid nvstats response');
-  }
-  const data = value as Record<string, any>;
-  if (!data.gpu || !data.sys || typeof data.gpu !== 'object' || typeof data.sys !== 'object') {
-    throw new Error('invalid nvstats response: missing GPU or system data');
-  }
-  const rawLlm = data.llm && typeof data.llm === 'object' ? data.llm : {};
-  const list = (key: string) => Array.isArray(rawLlm[key]) ? rawLlm[key] : [];
-  const llm: Record<string, any> = {
-    llama: list('llama'),
-    ollama: list('ollama'),
-    vllm: list('vllm'),
-    sglang: list('sglang'),
-    tgi: list('tgi'),
-    flm: list('flm'),
-    lemonade: list('lemonade'),
-    other: list('other'),
-    ollama_models: list('ollama_models'),
-  };
-  // Engine keys this client does not know yet pass through instead of being
-  // dropped, so a future daemon's new engines render with the grey card.
-  for (const key of Object.keys(rawLlm)) {
-    if (!(key in llm) && Array.isArray(rawLlm[key])) llm[key] = rawLlm[key];
-  }
-  return {
-    gpu: data.gpu,
-    npu: data.npu && typeof data.npu === 'object' ? data.npu : null,
-    sys: data.sys,
-    current_user: typeof data.current_user === 'string' ? data.current_user : undefined,
-    can_kill_all: typeof data.can_kill_all === 'boolean' ? data.can_kill_all : undefined,
-    llm,
-  } as Sample;
 }
 
 async function fetchLocalSample(): Promise<Sample> {
@@ -293,7 +258,7 @@ const server = http.createServer((req, res) => {
           return;
         }
         // Only act on pids the user can currently see on a card.
-        if (!lastSample || !llmProcesses(lastSample.llm).some((p) => p.pid === pid)) {
+        if (!lastSample || !lastSample.tasks.some((t) => t.pid === pid)) {
           send(res, 200, { ok: false, message: 'process not found' });
           return;
         }
@@ -324,7 +289,9 @@ const server = http.createServer((req, res) => {
       sample: lastSample ?? {
         gpu: { util: null, mem_used: null, mem_total: null, temp: null, power_w: null, power_cap_w: null },
         sys: { ram_used: 0, ram_total: 0, swap_used: 0, swap_total: 0, load1: 0, load5: 0, load15: 0, cpu: null },
-        llm: { llama: [], ollama: [], vllm: [], sglang: [], tgi: [], flm: [], lemonade: [], other: [], ollama_models: [] },
+        tasks: [],
+        ollama_models: [],
+        schemaError: null,
       },
       history,
       timestamp: lastTimestamp,
