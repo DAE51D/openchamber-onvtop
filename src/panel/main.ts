@@ -1038,7 +1038,7 @@ async function runProcessAction(view: LlmCardView, action: ProcessAction): Promi
 }
 
 const onNpu = (entry: PanelCard): boolean =>
-  entry.card?.task.engine === 'flm' || (entry.card?.gpu?.types ?? []).includes('npu');
+  (entry.card?.gpu?.types ?? []).includes('npu');
 
 function cardMeta(entry: PanelCard): string {
   const model = entry.model;
