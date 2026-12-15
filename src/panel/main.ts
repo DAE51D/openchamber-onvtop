@@ -4,7 +4,7 @@ import { applyHostReady } from '@openchamber/sdk/ui';
 
 import { COLORS } from '../shared/colors.ts';
 import { canKill, canRestart, type ProcessAction } from '../shared/process.ts';
-import { collectLlmCards, displayFlags, type LlmCard } from '../shared/llm.ts';
+import { cardColor, flagEntries, llmCards, type PanelCard } from '../shared/llm.ts';
 import { type HistorySeries, type Sample, type Stats, HISTORY_LENGTH } from '../shared/types.ts';
 import {
   parseSeriesVisibility,
@@ -333,14 +333,25 @@ h2 {
 .llm-notice { margin-top: 4px; font-size: 11px; color: #ef4444; overflow-wrap: anywhere; }
 .llm-notice[hidden] { display: none; }
 .llm-notice.ok { color: var(--oc-muted); }
+.llm-banner {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.llm-banner[hidden] { display: none; }
 `;
 
 const style = document.createElement('style');
 style.textContent = CSS;
 document.head.append(style);
 
-// ----- Chart colors -----
 // ----- Formatting -----
+// Used by the ollama_models inventory cards (model size / GPU memory).
 const formatBytes = (bytes: number): string => {
   if (bytes === 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -568,9 +579,13 @@ const llmSection = document.createElement('section');
 llmSection.className = 'section llm-section';
 const llmHeading = document.createElement('h2');
 llmHeading.textContent = 'LLM processes';
+const llmBanner = document.createElement('div');
+llmBanner.className = 'llm-banner';
+llmBanner.hidden = true;
+llmBanner.setAttribute('role', 'alert');
 const llmList = document.createElement('div');
 llmList.className = 'llm-list';
-llmSection.append(llmHeading, llmList);
+llmSection.append(llmHeading, llmBanner, llmList);
 
 // ----- Source selection and remote server management -----
 let sourceConfig: SourceConfig = parseSourceConfig(undefined);
@@ -920,17 +935,6 @@ type LlmCardView = {
 };
 
 const llmCardViews = new Map<string, LlmCardView>();
-const ENGINE_FALLBACK_COLOR = '#9aa0a6';
-const ENGINE_COLORS: Record<string, string> = {
-  llama: COLORS.util,
-  ollama: COLORS.mem,
-  vllm: COLORS.temp,
-  sglang: COLORS.power,
-  tgi: COLORS.cpu,
-  flm: COLORS.npu,
-  lemonade: '#d8e34b',
-  other: ENGINE_FALLBACK_COLOR,
-};
 
 const processPercent = (value: number | null | undefined): string =>
   value === null || value === undefined ? 'N/A' : `${value.toFixed(0)}%`;
@@ -1033,46 +1037,58 @@ async function runProcessAction(view: LlmCardView, action: ProcessAction): Promi
   }
 }
 
-const onNpu = (card: LlmCard): boolean =>
-  card.card.task.engine === 'flm' || (card.card.gpu?.types ?? []).includes('npu');
+const onNpu = (entry: PanelCard): boolean =>
+  entry.card?.task.engine === 'flm' || (entry.card?.gpu?.types ?? []).includes('npu');
 
-function cardMeta(card: LlmCard): string {
-  const { process, task } = card.card;
+function cardMeta(entry: PanelCard): string {
+  const model = entry.model;
+  if (!model) {
+    const { process, task } = entry.card!;
+    return [
+      process.user && `user: ${process.user}`,
+      // Device tag only on hosts that have an NPU, so GPU-only setups stay uncluttered.
+      npuPresent && `device: ${onNpu(entry) ? 'NPU' : 'GPU'}`,
+      task.flags['n-gpu-layers'] && `ngl: ${task.flags['n-gpu-layers']}`,
+      task.flags['ctx-size'] && `ctx: ${task.flags['ctx-size']}`,
+      task.flags.parallel && `parallel: ${task.flags.parallel}`,
+      process.threads && `threads: ${process.threads}`,
+      task.port && `port: ${task.port}`,
+      `pid: ${entry.card!.pid}`,
+    ].filter(Boolean).join('   ·   ');
+  }
   return [
-    process.user && `user: ${process.user}`,
-    // Device tag only on hosts that have an NPU, so GPU-only setups stay uncluttered.
-    npuPresent && `device: ${onNpu(card) ? 'NPU' : 'GPU'}`,
-    task.flags['n-gpu-layers'] && `ngl: ${task.flags['n-gpu-layers']}`,
-    task.flags['ctx-size'] && `ctx: ${task.flags['ctx-size']}`,
-    task.flags.parallel && `parallel: ${task.flags.parallel}`,
-    process.threads && `threads: ${process.threads}`,
-    task.port && `port: ${task.port}`,
-    `pid: ${card.card.pid}`,
+    model.parameter_size && `parameters: ${model.parameter_size}`,
+    model.quantization && `quant: ${model.quantization}`,
   ].filter(Boolean).join('   ·   ');
 }
 
-function updateLlmCard(view: LlmCardView, card: LlmCard, stats: Stats): void {
-  // Transitional: the daemon pins a color per engine (card.style.color);
-  // Task 7 renders it directly. Theme default until then.
-  view.element.style.setProperty('--engine-color', ENGINE_COLORS[card.engine] ?? ENGINE_FALLBACK_COLOR);
-  // Kill/restart only when the source accepts control.
-  const taskCard = card.card;
-  view.pid = taskCard.pid;
-  const killable = stats.controlAvailable && canKill(stats.sample, taskCard);
-  const restartable = stats.controlAvailable && canRestart(stats.sample, taskCard);
+function updateLlmCard(view: LlmCardView, entry: PanelCard, stats: Stats): void {
+  // Accent color is the daemon's decision (style.color); theme default when null.
+  view.element.style.setProperty('--engine-color', cardColor(entry.card));
+  const taskCard = entry.card;
+  // Kill/restart only for real process cards, only when the source accepts control.
+  view.pid = taskCard?.pid ?? 0;
+  const killable = !!taskCard && stats.controlAvailable && canKill(stats.sample, taskCard);
+  const restartable = !!taskCard && stats.controlAvailable && canRestart(stats.sample, taskCard);
   view.killButton.hidden = !killable;
   view.restartButton.hidden = !restartable;
   view.actions.hidden = !killable && !restartable;
-  // The daemon-resolved title, rendered verbatim.
-  view.title.textContent = taskCard.task.title;
+  // The daemon-resolved title (or the inventory model name), rendered verbatim.
+  view.title.textContent = entry.title;
 
-  const process = taskCard.process;
-  const device = npuPresent && onNpu(card) ? 'NPU' : 'GPU';
-  view.stats.textContent = `${device} (proc): ${processPercent(taskCard.gpu?.pct)}   ${device} MEM (proc): ${processMiB(taskCard.gpu?.vram_kb)}   CPU: ${processPercent(process.cpu_pct)}   RSS: ${processMiB(process.rss_kb)}`;
+  if (taskCard) {
+    const process = taskCard.process;
+    const device = npuPresent && onNpu(entry) ? 'NPU' : 'GPU';
+    view.stats.textContent = `${device} (proc): ${processPercent(taskCard.gpu?.pct)}   ${device} MEM (proc): ${processMiB(taskCard.gpu?.vram_kb)}   CPU: ${processPercent(process.cpu_pct)}   RSS: ${processMiB(process.rss_kb)}`;
+  } else {
+    const model = entry.model!;
+    const size = model.size ? formatBytes(model.size) : 'N/A';
+    const vram = model.size_vram ? formatBytes(model.size_vram) : 'N/A';
+    view.stats.textContent = `Model size: ${size}   GPU memory: ${vram}`;
+  }
 
-  view.meta.textContent = cardMeta(card);
-  const argv = taskCard.process.argv ?? [];
-  const flags = displayFlags(argv);
+  view.meta.textContent = cardMeta(entry);
+  const flags = taskCard ? flagEntries(taskCard) : [];
   const signature = JSON.stringify(flags);
   if (signature !== view.flagsSignature) {
     view.flags.replaceChildren();
@@ -1093,8 +1109,14 @@ function updateLlmCard(view: LlmCardView, card: LlmCard, stats: Stats): void {
 }
 
 function updateLlmCards(stats: Stats): void {
-  const cards = collectLlmCards(stats.sample);
-  llmSection.hidden = cards.length === 0;
+  // Schema gate: banner the mismatch instead of silently rendering an empty
+  // list against an older (or newer) daemon.
+  const schemaError = stats.sample.schemaError;
+  llmBanner.hidden = !schemaError;
+  if (schemaError) llmBanner.textContent = schemaError;
+
+  const cards = llmCards(stats.sample);
+  llmSection.hidden = cards.length === 0 && !schemaError;
   const activeKeys = new Set(cards.map(({ key }) => key));
 
   for (const [key, view] of llmCardViews) {
@@ -1103,13 +1125,13 @@ function updateLlmCards(stats: Stats): void {
     llmCardViews.delete(key);
   }
 
-  cards.forEach((card, index) => {
-    let view = llmCardViews.get(card.key);
+  cards.forEach((entry, index) => {
+    let view = llmCardViews.get(entry.key);
     if (!view) {
       view = makeLlmCardView();
-      llmCardViews.set(card.key, view);
+      llmCardViews.set(entry.key, view);
     }
-    updateLlmCard(view, card, stats);
+    updateLlmCard(view, entry, stats);
     const childAtIndex = llmList.children.item(index);
     if (childAtIndex !== view.element) llmList.insertBefore(view.element, childAtIndex);
   });
