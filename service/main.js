@@ -25,6 +25,7 @@ function normalizeCard(value) {
       user: typeof process2.user === "string" ? process2.user : "",
       unit: typeof process2.unit === "string" ? process2.unit : null,
       cmdline: typeof process2.cmdline === "string" ? process2.cmdline : "",
+      cmdline_summary: typeof process2.cmdline_summary === "string" ? process2.cmdline_summary : undefined,
       argv: Array.isArray(process2.argv) ? process2.argv : [],
       rss_kb: typeof process2.rss_kb === "number" ? process2.rss_kb : null,
       threads: typeof process2.threads === "number" ? process2.threads : null,
