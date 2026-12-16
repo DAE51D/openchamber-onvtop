@@ -44,6 +44,10 @@ export type TaskCard = {
     user: string;
     unit: string | null; // "system:x.service" / "user:x.service"; null when not in a restartable unit
     cmdline: string;
+    // Daemon's short one-line command summary (exe + first real arg, capped).
+    // Optional: absent on daemons older than schema-2's cmdline_summary. The
+    // panel does not render it today; carried for completeness/parity.
+    cmdline_summary?: string;
     argv?: string[];
     rss_kb: number | null;
     threads: number | null;
@@ -58,7 +62,7 @@ export type TaskCard = {
     backend: string | null;
     port: string | null;
     alias: string | null;
-    flags: Record<string, string>; // server-parsed runtime knobs, keyed by argv spelling
+    flags: Record<string, string | null>; // server-parsed runtime knobs, keyed by argv spelling; valueless flags (--flash-attn) carry null
   };
   style: { color: string | null };
 };

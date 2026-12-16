@@ -95,6 +95,19 @@ describe('flagEntries (daemon-parsed flags, zero client parsing)', () => {
   test('empty flags render nothing', () => {
     expect(flagEntries(card(1, 'llm'))).toEqual([]);
   });
+
+  test('valueless flags carry null, not a string (daemon emits null)', () => {
+    // The daemon's parse_flags gives valueless options (--flash-attn) a null
+    // value; the client type and renderer must accept it (panel shows "on").
+    const c = card(1, 'llm', 'x', {
+      task: { category: 'llm', engine: 'llama', title: 'x', model: null, backend: null, port: null, alias: null,
+        flags: { 'flash-attn': null, 'ctx-size': '8192' } },
+    });
+    expect(flagEntries(c)).toEqual([
+      { key: 'ctx-size', value: '8192' },
+      { key: 'flash-attn', value: null },
+    ]);
+  });
 });
 
 describe('cardAccent (style.color is the daemon decision)', () => {

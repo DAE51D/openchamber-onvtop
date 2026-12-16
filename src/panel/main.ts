@@ -1100,7 +1100,10 @@ function updateLlmCard(view: LlmCardView, entry: PanelCard, stats: Stats): void 
       key.textContent = `${flag.key}: `;
       const value = document.createElement('span');
       value.className = 'llm-flag-value';
-      value.textContent = flag.value || 'on';
+      // Only a valueless flag (daemon null) renders "on". An explicit empty
+      // value (--chat-template=) is preserved by the daemon as "" and is a
+      // real, distinct configuration, so it renders as an empty value.
+      value.textContent = (flag.value === null || flag.value === undefined) ? 'on' : flag.value;
       item.append(key, value);
       view.flags.append(item);
     }

@@ -91,6 +91,15 @@ function parseBusctlReply(stdout) {
 ` : c);
   return { ok: match[1] === "true", message };
 }
+function canControlPid(sample, pid) {
+  const card = (sample?.tasks ?? []).find((t) => t.pid === pid);
+  return !!card && card.task.category === "llm";
+}
+async function decideProcessAction(eligible, run) {
+  if (!eligible)
+    return { ok: false, message: "process not found" };
+  return run();
+}
 
 // src/shared/sources.ts
 var HOST_PATTERN = /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)(?:\.(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?))*\.?$/;
@@ -357,11 +366,11 @@ var server = http.createServer((req, res) => {
           send(res, 200, { ok: false, message: "Process control needs the Local D-Bus source" });
           return;
         }
-        if (!lastSample || !lastSample.tasks.some((t) => t.pid === pid)) {
+        if (!canControlPid(lastSample, pid)) {
           send(res, 200, { ok: false, message: "process not found" });
           return;
         }
-        send(res, 200, await runProcessAction(action, pid));
+        send(res, 200, await decideProcessAction(true, () => runProcessAction(action, pid)));
         tick();
       } catch (error) {
         if (res.headersSent)

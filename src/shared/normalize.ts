@@ -22,6 +22,7 @@ function normalizeCard(value: unknown): TaskCard | null {
       user: typeof process.user === 'string' ? process.user : '',
       unit: typeof process.unit === 'string' ? process.unit : null,
       cmdline: typeof process.cmdline === 'string' ? process.cmdline : '',
+      cmdline_summary: typeof process.cmdline_summary === 'string' ? process.cmdline_summary : undefined,
       argv: Array.isArray(process.argv) ? process.argv : [],
       rss_kb: typeof process.rss_kb === 'number' ? process.rss_kb : null,
       threads: typeof process.threads === 'number' ? process.threads : null,
